@@ -87,9 +87,6 @@ footer {visibility: hidden;}
 st.markdown(custom_css, unsafe_allow_html=True)
 
 # ---- Confidence threshold for the "Uncertain" display state ----
-# Predictions whose winning softmax probability is below this value are
-# shown as "Low Confidence — Uncertain" instead of a firm Real/Fake verdict.
-# Raise or lower this value to widen or narrow the uncertain band.
 LOW_CONFIDENCE_THRESHOLD = 0.70
 
 # ----------------------- LOAD MODEL ------------------------
@@ -144,37 +141,20 @@ def render_missing_model_help():
 
 # ----------------------- IMAGE PIPELINE --------------------
 def preprocess_image(image):
-    return preprocess_image_array(image)
-
-
-def preprocess_uploaded_image(image_bytes):
-    return preprocess_image_bytes(image_bytes)
-
-
-preprocess_uploaded_image.cache_clear = preprocess_image_bytes.cache_clear
-preprocess_uploaded_image.cache_info = preprocess_image_bytes.cache_info
-
-def preprocess_image(image):
-    # Use the shared preprocessing implementation when possible
     try:
-        # If preprocessing was implemented in `preprocessing.py`, prefer that
         return preprocess_image_array(image)
     except Exception:
-        # Fallback to an inline implementation (keeps compatibility with main branch)
         image = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
         image = cv2.resize(image, (96, 96))
-        image = img_to_array(image)
         image = np.expand_dims(image, axis=0)
         image = image / 255.0
         return image
 
 
 def preprocess_uploaded_image(image_bytes):
-    # Keep the PR's caching wrapper which delegates to preprocessing.preprocess_image_bytes
     return preprocess_image_bytes(image_bytes)
 
 
-# Expose cache control helpers so tests and callers can clear or inspect cache
 preprocess_uploaded_image.cache_clear = preprocess_image_bytes.cache_clear
 preprocess_uploaded_image.cache_info = preprocess_image_bytes.cache_info
 
@@ -192,6 +172,8 @@ def predict_image(image):
     except Exception as e:
         logger.error(f"Model inference failed: {e}", exc_info=True)
         raise ModelExecutionError(f"Model prediction failed: {str(e)}") from e
+
+
 # ----------------------- HEADER / HERO ---------------------
 st.markdown("<h1 class='main-title'>DEEPFAKE SENTINEL</h1>", unsafe_allow_html=True)
 st.markdown(
@@ -200,7 +182,7 @@ st.markdown(
 )
 
 if os.path.exists("coverpage.png"):
-    st.image("coverpage.png", use_column_width=True)
+    st.image("coverpage.png", use_container_width=True)
 
 # ----------------------- TOP INFO SECTION ------------------
 col_info_left, col_info_right = st.columns([2, 1])
@@ -255,7 +237,7 @@ with col_left:
             try:
                 raw_bytes = uploaded_file.read()
                 uploaded_image_bytes = raw_bytes
-                uploaded_file.seek(0)  # reset file pointer after read
+                uploaded_file.seek(0)
                 image = decode_image_bytes(raw_bytes)
             except Exception as e:
                 st.error(f"⚠️ Could not read the file: {e}. Please upload a valid JPG, PNG, or WebP image.")
@@ -276,10 +258,11 @@ with col_right:
 
     elif model is None:
         st.error("Model could not be loaded. Detection is unavailable.")
-
         render_missing_model_help()
+
     elif image is None:
         st.info("Upload a valid image to run deepfake detection.")
+
     else:
         with st.spinner("Analyzing image with the deepfake model..."):
             try:
@@ -306,7 +289,6 @@ with col_right:
 
         if label is not None:
 
-            # ---- Save to prediction history ----
             if "prediction_history" not in st.session_state:
                 st.session_state.prediction_history = []
             st.session_state.prediction_history.append({
@@ -328,7 +310,6 @@ with col_right:
                 gradcam_image = None
 
             # ---------------- Result Styling ----------------
-            # Three display states: Uncertain (low confidence), Real, or Fake.
             is_uncertain = confidence < LOW_CONFIDENCE_THRESHOLD
 
             if is_uncertain:
@@ -349,37 +330,27 @@ with col_right:
                 f"<div class='{style_class}' style='padding-left:0.8rem;'>",
                 unsafe_allow_html=True
             )
-
             st.markdown(f"### {icon} {headline}")
-
             st.markdown(f"**Model prediction:** {label}")
-
             st.progress(confidence)
-
             st.caption(f"Confidence: {confidence * 100:.1f}%")
-
             st.markdown("</div>", unsafe_allow_html=True)
 
             # ---------------- Explanation Message ----------------
             if is_uncertain:
-
                 st.warning(
                     f"The model's confidence is only {confidence * 100:.1f}% — "
                     "this prediction is borderline and should not be treated as "
                     "a definitive verdict. Consider using a higher-quality or "
                     "less ambiguous image for a more reliable result."
                 )
-
             elif label == "Fake":
-
                 st.error(
                     "The model detected patterns consistent with "
                     "deepfake artifacts, such as irregular blending, "
                     "lighting mismatches, or unusual facial textures."
                 )
-
             else:
-
                 st.success(
                     "The model did not detect strong deepfake indicators. "
                     "The image appears consistent with natural, "
@@ -388,36 +359,28 @@ with col_right:
 
             # ---------------- Grad-CAM Visualization ----------------
             st.markdown("<br>", unsafe_allow_html=True)
-
             st.subheader("🧠 Model Explainability (Grad-CAM)")
 
             col_gc1, col_gc2 = st.columns(2)
 
             with col_gc1:
-
                 st.image(
                     image,
                     channels="BGR",
                     caption="Original Image",
-                    use_column_width=True
+                    use_container_width=True
                 )
 
             with col_gc2:
-
                 if gradcam_image is not None:
-
                     st.image(
                         gradcam_image,
                         channels="BGR",
                         caption="Grad-CAM Heatmap",
-                        use_column_width=True
+                        use_container_width=True
                     )
-
                 else:
-
-                    st.info(
-                        "Grad-CAM visualization unavailable for this model."
-                    )
+                    st.info("Grad-CAM visualization unavailable for this model.")
 
             st.caption(
                 "Highlighted regions represent areas the model focused on "
@@ -428,41 +391,24 @@ with col_right:
 
 
 # ----------------------- MODEL PERFORMANCE -----------------
-
 st.markdown("<br>", unsafe_allow_html=True)
-
 st.markdown("<div class='glass-card'>", unsafe_allow_html=True)
-
 st.subheader("📉 Training Performance")
 
 col_perf1, col_perf2 = st.columns(2)
 
 with col_perf1:
-
     st.markdown("**Training Accuracy Curve**")
-
     if os.path.exists("Figure_2.png"):
-
-        st.image("Figure_2.png", use_column_width=True)
-
         st.image("Figure_2.png", use_container_width=True)
     else:
-
         st.info("Figure_2.png not found.")
 
-
 with col_perf2:
-
     st.markdown("**Training Loss Curve**")
-
     if os.path.exists("Figure_1.png"):
-
-        st.image("Figure_1.png", use_column_width=True)
-
         st.image("Figure_1.png", use_container_width=True)
-
     else:
-
         st.info("Figure_1.png not found.")
 
 st.markdown("</div>", unsafe_allow_html=True)
@@ -539,30 +485,28 @@ with col_dist:
 with col_stats:
     st.markdown("**Per-Class Performance**")
     st.caption("Accuracy breakdown by image category")
-    
+
     for idx, (class_label, stats) in enumerate(class_stats.items()):
         if idx > 0:
             st.divider()
-        
-        # Class header with icon
+
         icon = "🟢" if class_label == "Real" else "🔴"
         st.markdown(f"#### {icon} {class_label} Images")
-        
-        # Metrics in 3 columns
+
         col_s1, col_s2, col_s3 = st.columns(3)
-        
+
         with col_s1:
             st.metric(
                 label="Total Samples",
                 value=f"{stats['total_samples']:,}"
             )
-        
+
         with col_s2:
             st.metric(
                 label="Correct Predictions",
                 value=f"{stats['correctly_classified']:,}"
             )
-        
+
         with col_s3:
             st.metric(
                 label="Accuracy",
@@ -597,7 +541,6 @@ else:
 st.markdown("</div>", unsafe_allow_html=True)
 
 # ----------------------- FOOTER ----------------------------
-
 st.markdown(
     '''
 <div style="text-align:center; margin-top:3rem; color:#6b7280; font-size:0.8rem;">
